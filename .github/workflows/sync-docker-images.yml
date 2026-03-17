@@ -1,0 +1,56 @@
+name: Sync Docker Images to Aliyun
+
+on:
+  # 手动触发
+  workflow_dispatch:
+    inputs:
+      image_name:
+        description: 'Docker Hub 镜像名 (如: vllm/vllm-openai)'
+        required: true
+        default: 'vllm/vllm-openai'
+      image_tag:
+        description: '镜像标签 (如: latest, v0.5.0)'
+        required: true
+        default: 'latest'
+  
+  # 定时同步（可选：每周一凌晨3点）
+  schedule:
+    - cron: '0 3 * * 1'
+
+jobs:
+  sync:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+
+      - name: Set up Docker
+        uses: docker/setup-buildx-action@v3
+
+      - name: Login to Aliyun Registry
+        uses: docker/login-action@v3
+        with:
+          registry: ${{ secrets.ALIYUN_REGISTRY }}
+          username: ${{ secrets.ALIYUN_USERNAME }}
+          password: ${{ secrets.ALIYUN_PASSWORD }}
+
+      - name: Pull, Tag and Push Image
+        run: |
+          SOURCE_IMAGE="${{ github.event.inputs.image_name }}:${{ github.event.inputs.image_tag }}"
+          TARGET_IMAGE="${{ secrets.ALIYUN_REGISTRY }}/${{ secrets.ALIYUN_NAMESPACE }}/${{ github.event.inputs.image_name }}:${{ github.event.inputs.image_tag }}"
+          
+          echo "同步镜像: $SOURCE_IMAGE -> $TARGET_IMAGE"
+          
+          # 拉取海外镜像
+          docker pull $SOURCE_IMAGE
+          
+          # 重新打标签
+          docker tag $SOURCE_IMAGE $TARGET_IMAGE
+          
+          # 推送到阿里云
+          docker push $TARGET_IMAGE
+          
+          echo "✅ 同步完成: $TARGET_IMAGE"
+
+      - name: Cleanup
+        run: docker system prune -af
